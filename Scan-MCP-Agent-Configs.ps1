@@ -1,8 +1,9 @@
 ﻿<#
 .SYNOPSIS
-    Hardened v1.1: Read-only audit of Windows 10/11 AI coding agent & MCP server JSON configs
+    Hardened v1.1 (r3): Read-only audit of Windows 10/11 AI coding agent & MCP server JSON configs
     (Claude Desktop, Claude Code, Cursor, Windsurf, Cline, VS Code) plus Windows ODR (odr.exe)
-    and Node/npx/uvx/Python runtime readiness. Never prints secret values or raw JSON parse excerpts.
+    and Node/npx/uvx/Python runtime readiness. Config files are read in memory to count servers;
+    secret values and raw JSON parse excerpts are never printed or saved.
 #>
 [CmdletBinding()]
 param([string]$OutputFolder = $PSScriptRoot)
@@ -65,15 +66,32 @@ function ConvertFrom-JsoncText {
 
 Write-Host "Scanning Windows 11 AI coding agent & MCP config files..." -ForegroundColor Cyan
 
+$homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath('UserProfile') }
+$appData = if ($env:APPDATA) { $env:APPDATA } else { [Environment]::GetFolderPath('ApplicationData') }
+if ([string]::IsNullOrWhiteSpace($homeDir) -or [string]::IsNullOrWhiteSpace($appData)) {
+    Write-Host "ERROR: Could not find your user profile folders (USERPROFILE / APPDATA are not set)." -ForegroundColor Red
+    exit 1
+}
 $candidates = @(
-    @{ Name = "Claude Desktop MCP"; Path = (Join-Path $env:APPDATA "Claude\claude_desktop_config.json") },
-    @{ Name = "Claude Code Global"; Path = (Join-Path $env:USERPROFILE ".claude.json") },
-    @{ Name = "Claude Code Settings"; Path = (Join-Path $env:USERPROFILE ".claude\settings.json") },
-    @{ Name = "Cursor Global MCP"; Path = (Join-Path $env:USERPROFILE ".cursor\mcp.json") },
-    @{ Name = "Windsurf Global MCP"; Path = (Join-Path $env:USERPROFILE ".codeium\windsurf\mcp_config.json") },
-    @{ Name = "VS Code User MCP"; Path = (Join-Path $env:APPDATA "Code\User\mcp.json") },
-    @{ Name = "Cline VS Code MCP"; Path = (Join-Path $env:APPDATA "Code\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json") }
+    @{ Name = "Claude Desktop MCP"; Path = (Join-Path $appData "Claude\claude_desktop_config.json") },
+    @{ Name = "Claude Code Global"; Path = (Join-Path $homeDir ".claude.json") },
+    @{ Name = "Claude Code Settings"; Path = (Join-Path $homeDir ".claude\settings.json") },
+    @{ Name = "Cursor Global MCP"; Path = (Join-Path $homeDir ".cursor\mcp.json") },
+    @{ Name = "Windsurf Global MCP"; Path = (Join-Path $homeDir ".codeium\windsurf\mcp_config.json") },
+    @{ Name = "VS Code User MCP"; Path = (Join-Path $appData "Code\User\mcp.json") },
+    @{ Name = "Cline VS Code MCP"; Path = (Join-Path $appData "Code\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json") }
 )
+
+function Get-ServerCount([object]$Node) {
+    if ($null -eq $Node -or -not ($Node -is [System.Management.Automation.PSCustomObject])) { return 0 }
+    if ($Node.PSObject.Properties['mcpServers'] -and $Node.mcpServers -is [System.Management.Automation.PSCustomObject]) {
+        return @($Node.mcpServers.PSObject.Properties).Count
+    }
+    if ($Node.PSObject.Properties['servers'] -and $Node.servers -is [System.Management.Automation.PSCustomObject]) {
+        return @($Node.servers.PSObject.Properties).Count
+    }
+    return 0
+}
 
 $foundRows = @()
 $totalServers = 0
@@ -96,16 +114,19 @@ foreach ($c in $candidates) {
         }
         try {
             $parsed = ConvertFrom-JsoncText -InputText $raw
-            $srvCount = 0
-            if ($null -ne $parsed -and ($parsed -is [System.Management.Automation.PSCustomObject])) {
-                if ($parsed.PSObject.Properties['mcpServers'] -and $parsed.mcpServers) {
-                    $srvCount = @($parsed.mcpServers.PSObject.Properties).Count
-                } elseif ($parsed.PSObject.Properties['servers'] -and $parsed.servers) {
-                    $srvCount = @($parsed.servers.PSObject.Properties).Count
+            $srvCount = Get-ServerCount $parsed
+            # Claude Code also keeps per-project servers under "projects" in .claude.json
+            $projCount = 0
+            $projWith = 0
+            if ($null -ne $parsed -and ($parsed -is [System.Management.Automation.PSCustomObject]) -and $parsed.PSObject.Properties['projects'] -and $parsed.projects -is [System.Management.Automation.PSCustomObject]) {
+                foreach ($pp in $parsed.projects.PSObject.Properties) {
+                    $n = Get-ServerCount $pp.Value
+                    if ($n -gt 0) { $projCount += $n; $projWith++ }
                 }
             }
-            $totalServers += $srvCount
-            $foundRows += "[OK]         $($c.Name) -> Valid JSON ($srvCount MCP servers) | $($c.Path)"
+            $totalServers += ($srvCount + $projCount)
+            $projText = if ($projCount -gt 0) { " + $projCount in $projWith project(s)" } else { "" }
+            $foundRows += "[OK]         $($c.Name) -> Valid JSON ($srvCount MCP servers$projText) | $($c.Path)"
         } catch {
             $invalidCount++
             $foundRows += "[INVALID]    $($c.Name) -> JSON Syntax Error (details suppressed) | $($c.Path)"
@@ -115,14 +136,25 @@ foreach ($c in $candidates) {
 
 $runtimes = @("node", "npx", "uvx", "python", "git", "odr.exe")
 $rtStatus = @()
+$hasStorePython = $null
 foreach ($rt in $runtimes) {
-    $cmd = Get-Command $rt -ErrorAction SilentlyContinue
-    if ($cmd) { $rtStatus += "$rt=OK" } else { $rtStatus += "$rt=MISSING" }
+    $cmd = Get-Command $rt -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $cmd) { $rtStatus += "$rt=MISSING"; continue }
+    if ($rt -eq "python" -and $cmd.Source -like "*\Microsoft\WindowsApps\*") {
+        # Windows ships a python.exe shortcut that only opens the Microsoft Store.
+        # It counts only if a Store Python package is actually installed.
+        if ($null -eq $hasStorePython) {
+            $hasStorePython = $false
+            try { $hasStorePython = @(Get-AppxPackage -Name "PythonSoftwareFoundation.Python*" -ErrorAction Stop).Count -gt 0 } catch { }
+        }
+        if (-not $hasStorePython) { $rtStatus += "python=MISSING (only the Microsoft Store shortcut)"; continue }
+    }
+    $rtStatus += "$rt=OK"
 }
 
 $reportPath = Join-Path $OutputFolder ("mcp_agent_audit_{0}.txt" -f (Get-Date -Format "yyyyMMdd_HHmmss"))
 $lines = @(
-    "WINDOWS 11 AI CODING AGENT & MCP CONFIG AUDIT (v1.1)",
+    "WINDOWS 11 AI CODING AGENT & MCP CONFIG AUDIT (v1.1 r3)",
     "Generated: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')",
     "------------------------------------------------------------",
     "Configs Found:       $($foundRows.Count)",
@@ -136,9 +168,18 @@ $lines = @(
 if ($foundRows.Count -gt 0) { $lines += $foundRows }
 else { $lines += "  (No global Claude Desktop, Claude Code, Cursor, Windsurf, Cline, or VS Code MCP configs found)" }
 $lines += "------------------------------------------------------------"
-$lines += "NOTE: 100% read-only audit. API keys and env secrets are never read or printed."
+$lines += "NOTE: 100% read-only audit. Config files are read only to count servers; API keys and env values are never printed or saved."
 
-$lines | Set-Content -LiteralPath $reportPath -Encoding UTF8
+try {
+    $lines | Set-Content -LiteralPath $reportPath -Encoding UTF8 -ErrorAction Stop
+} catch {
+    $fallbackDir = Join-Path (@([Environment]::GetFolderPath('MyDocuments'), $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE 'Documents' }), [System.IO.Path]::GetTempPath()) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1) "MCP-Config-Audit"
+    Write-Warning "Could not save the report in '$OutputFolder' ($($_.Exception.Message)). Saving it in '$fallbackDir' instead."
+    if (-not (Test-Path -LiteralPath $fallbackDir)) { New-Item -ItemType Directory -Path $fallbackDir -Force | Out-Null }
+    $reportPath = Join-Path $fallbackDir (Split-Path -Leaf $reportPath)
+    $lines | Set-Content -LiteralPath $reportPath -Encoding UTF8 -ErrorAction Stop
+}
 $lines | ForEach-Object { Write-Host $_ }
 Write-Host ""
 Write-Host "Audit report saved to: $reportPath" -ForegroundColor Green
+exit 0

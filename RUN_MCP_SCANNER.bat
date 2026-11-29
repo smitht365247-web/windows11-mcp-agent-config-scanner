@@ -1,12 +1,12 @@
 @echo off
 setlocal DisableDelayedExpansion
 cd /d "%~dp0"
-title Windows 11 AI Coding Agent ^& MCP Config Health Scanner (v1.1)
+title Windows 11 AI Coding Agent ^& MCP Config Health Scanner (v1.1 r3)
 
 :START
 cls
 echo ====================================================================
-echo   WINDOWS 11 AI CODING AGENT ^& MCP CONFIG HEALTH SCANNER (v1.1)
+echo   WINDOWS 11 AI CODING AGENT ^& MCP CONFIG HEALTH SCANNER (v1.1 r3)
 echo   (Portable Windows Toolkit ^| Read-Only Audit ^| Zero Secret Leaks)
 echo ====================================================================
 echo.
