@@ -1,0 +1,15 @@
+v1.1 (r3) (2026-11-28) - hardening pass
+- Fixed the report note: config files ARE read (to count servers); secret
+  values are never printed or saved. The old wording said they were never
+  read.
+- python is no longer reported as OK when only Windows' Microsoft Store
+  shortcut is present.
+- Runtime checks only count real programs (not aliases or functions).
+- Counts Claude Code per-project MCP servers in .claude.json.
+- No longer fails when USERPROFILE or APPDATA is not set; falls back to
+  Documents\MCP-Config-Audit if the report folder cannot be written.
+- QuickStart now shows the right version and what the scan covers.
+- Added this CHANGELOG.
+
+v1.1 (2026-11-25)
+- Hardened release (see QuickStart-README.txt).
