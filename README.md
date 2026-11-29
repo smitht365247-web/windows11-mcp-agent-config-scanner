@@ -1,5 +1,9 @@
 # Windows 11 AI Coding Agent & MCP Config Health Scanner (Portable)
 
+> **Prefer a 1-click `.zip` with verified SHA-256 checksums?**
+> Download the free portable launcher package (`$0+`) on [Gumroad](https://smitht365.gumroad.com/l/ofxozx?utm_source=github&utm_medium=readme&utm_campaign=mcp_scanner) — includes `.bat` launcher, offline README, and SHA-256 verification.
+> Need SHA-256 MCP snapshots, secret-redacted exports, 1-click rollback, or the full Windows 11 Local AI & Utility suite? Use code **`GITHUB20`** at checkout for **20% off** the [Complete 6-in-1 PowerShell Suite](https://smitht365.gumroad.com/l/pkbvs?utm_source=github&utm_medium=readme&utm_campaign=mcp_scanner) (`$49` -> `$39.20`).
+
 **Free, 100% offline, zero-install Windows 10/11 PowerShell scanner** that validates JSON syntax, checks server binaries on `PATH`, and audits Claude Desktop, Claude Code, Cursor, Windsurf, VS Code, and Cline MCP configs in one double-click - strictly read-only with zero secret leaks.
 
 - **Verified Release ZIP (Gumroad `$0+`):** https://smitht365.gumroad.com/l/ofxozx
